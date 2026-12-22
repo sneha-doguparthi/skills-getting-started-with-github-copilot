@@ -4,14 +4,92 @@ document.addEventListener("DOMContentLoaded", () => {
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
 
+  // Build the "Participants" block for an activity card.
+  // Uses DOM APIs (not innerHTML) so emails are rendered as plain text.
+  function buildParticipantsSection(activityName, participants) {
+    const section = document.createElement("div");
+    section.className = "participants";
+
+    const heading = document.createElement("h5");
+    heading.className = "participants-heading";
+    heading.textContent = "Participants";
+
+    const count = document.createElement("span");
+    count.className = "participants-count";
+    count.textContent = participants.length;
+    heading.appendChild(count);
+
+    section.appendChild(heading);
+
+    if (participants.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "participants-empty";
+      empty.textContent = "No one has signed up yet. Be the first!";
+      section.appendChild(empty);
+      return section;
+    }
+
+    const list = document.createElement("ul");
+    list.className = "participants-list";
+
+    const error = document.createElement("p");
+    error.className = "participants-error";
+    error.hidden = true;
+
+    participants.forEach((email) => {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = email;
+      item.appendChild(label);
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "participant-remove";
+      removeButton.setAttribute("aria-label", `Unregister ${email} from ${activityName}`);
+      removeButton.title = `Unregister ${email}`;
+      removeButton.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>';
+      removeButton.addEventListener("click", async () => {
+        removeButton.disabled = true;
+        error.hidden = true;
+        try {
+          const response = await fetch(
+            `/activities/${encodeURIComponent(activityName)}/signup?email=${encodeURIComponent(email)}`,
+            { method: "DELETE" }
+          );
+          if (!response.ok) {
+            const result = await response.json();
+            throw new Error(result.detail || "Failed to unregister participant.");
+          }
+          await fetchActivities();
+        } catch (err) {
+          error.textContent = err.message || "Failed to unregister participant.";
+          error.hidden = false;
+          removeButton.disabled = false;
+          console.error("Error unregistering participant:", err);
+        }
+      });
+      item.appendChild(removeButton);
+      list.appendChild(item);
+    });
+
+    section.appendChild(list);
+    section.appendChild(error);
+    return section;
+  }
+
   // Function to fetch activities from API
   async function fetchActivities() {
     try {
       const response = await fetch("/activities");
+      if (!response.ok) {
+        throw new Error(`Failed to load activities (${response.status})`);
+      }
       const activities = await response.json();
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      const selectedActivity = activitySelect.value;
+      activitySelect.replaceChildren(activitySelect.options[0]);
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -27,6 +105,8 @@ document.addEventListener("DOMContentLoaded", () => {
           <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
         `;
 
+        activityCard.appendChild(buildParticipantsSection(name, details.participants));
+
         activitiesList.appendChild(activityCard);
 
         // Add option to select dropdown
@@ -35,6 +115,7 @@ document.addEventListener("DOMContentLoaded", () => {
         option.textContent = name;
         activitySelect.appendChild(option);
       });
+      activitySelect.value = selectedActivity;
     } catch (error) {
       activitiesList.innerHTML = "<p>Failed to load activities. Please try again later.</p>";
       console.error("Error fetching activities:", error);
@@ -62,6 +143,7 @@ document.addEventListener("DOMContentLoaded", () => {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
         signupForm.reset();
+        await fetchActivities();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
         messageDiv.className = "error";
